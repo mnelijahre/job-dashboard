@@ -16,8 +16,8 @@
 body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 /* One screen tall. The min-height only matters on very short screens, which scroll instead of squashing. */
 main { display: flex; flex-direction: column; gap: 12px; max-width: 1400px; height: 100vh; height: 100dvh; min-height: 460px; margin: 0 auto; padding: 20px 24px; }
-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }
-h1 { font-size: 24px; line-height: 1.2; margin: 0; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0 auto 0 0; }
 h2 { font-size: 16px; margin: 0; }
 p { margin: 0; }
 .muted { color: var(--ink-2); font-size: 14px; }
@@ -44,12 +44,25 @@ svg text.val { fill: var(--ink); font-size: 13px; }
 #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 13px; padding: 5px 9px; border-radius: 6px; max-width: 260px; z-index: 2; }
 #message input { display: block; margin-top: 12px; max-width: 100%; }
 [hidden] { display: none !important; }
+#party { font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+#party:hover { border-color: var(--series); }
+#party:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+#show { position: fixed; inset: 0; z-index: 10; background: #05060d; cursor: pointer; opacity: 0; transition: opacity .35s; }
+#show.on { opacity: 1; }
+#show canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#show-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; color: #fff; opacity: 0; text-shadow: 0 2px 24px #05060d; }
+#show-text b { font-size: clamp(88px, 24vmin, 240px); line-height: 1; }
+#show-text span { font-size: clamp(20px, 4.5vmin, 40px); font-weight: 600; margin-top: 8px; }
+#show-text.on { animation: slam .7s cubic-bezier(.2, 1.4, .4, 1) forwards; }
+@keyframes slam { from { opacity: 0; transform: scale(3.5); } to { opacity: 1; transform: none; } }
 @media (max-width: 900px) {
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tile { padding: 10px 14px; }
   main { min-height: 520px; }
 }
 @media (max-width: 640px) {
+  header { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  #party { grid-column: 2; grid-row: 1 / span 2; padding: 8px 14px; }
   main { gap: 8px; min-height: 580px; padding: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   #content, .tiles, .charts { gap: 8px; }
   h1 { font-size: 20px; }
@@ -87,6 +100,7 @@ svg text.val { fill: var(--ink); font-size: 13px; }
   <header>
     <h1>Job search dashboard</h1>
     <p class="muted" id="updated">&nbsp;</p>
+    <button type="button" id="party" disabled>Celebrate</button>
   </header>
 
   <div class="card" id="message" hidden>
@@ -182,6 +196,7 @@ function buckets(day) {
 }
 
 let timeData = null;
+let appliedTotal = 0;
 // The chart is drawn at its real size, so redraw it when the screen changes.
 new ResizeObserver(() => { if (timeData) drawTime(timeData); }).observe($('time'));
 
@@ -221,6 +236,8 @@ function render(data) {
   const s = k => data.status[k] || 0;
   const applied = s('applied') + s('interview') + s('offer') + s('rejected');
   const decided = applied - s('applied');
+  appliedTotal = applied;
+  $('party').disabled = false;
   const total = STATUSES.reduce((a, [k]) => a + s(k), 0);
   $('updated').textContent = data.updated ? 'Updated ' + fmt(Date.parse(data.updated), { month: 'long', day: 'numeric', year: 'numeric' }) : '';
 
@@ -264,6 +281,122 @@ fetch('stats.csv', { cache: 'no-cache' })
   .then(load, () => fail(location.protocol === 'file:'
     ? 'A page opened straight from your computer cannot load its data by itself. Choose stats.csv from this folder to preview it.'
     : 'stats.csv could not be loaded. Check that it is in the same folder as index.html.'));
+// Full-screen show: warp through stars, burst, then fireworks. Click or press Esc to end it.
+$('party').addEventListener('click', () => {
+  if ($('show')) return;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const show = el('div', { id: 'show', 'aria-hidden': 'true' }), canvas = el('canvas'), text = el('div', { id: 'show-text' });
+  text.append(el('b', {}, appliedTotal), el('span', {}, 'applications sent. Keep going!'));
+  show.append(canvas, text);
+  document.body.append(show);
+  show.offsetWidth; // start the fade from fully clear
+  show.classList.add('on');
+
+  let done = false, frame = 0;
+  const end = () => {
+    if (done) return;
+    done = true;
+    show.classList.remove('on');
+    removeEventListener('keydown', onKey);
+    setTimeout(() => { cancelAnimationFrame(frame); removeEventListener('resize', size); show.remove(); }, 400);
+  };
+  const onKey = e => { if (e.key === 'Escape') end(); };
+  addEventListener('keydown', onKey);
+  show.addEventListener('click', end);
+
+  const c = canvas.getContext('2d');
+  let W, H;
+  function size() {
+    const d = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    canvas.width = W * d; canvas.height = H * d;
+    c.setTransform(d, 0, 0, d, 0, 0);
+  }
+  size();
+  addEventListener('resize', size);
+
+  // For people who ask for less motion: just the message, no flying particles.
+  if (calm) { text.style.opacity = 1; setTimeout(end, 3000); return; }
+
+  const WARP = 1.7, LAST = 7.2, HUES = [210, 22, 168, 42, 335, 255];
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const stars = Array.from({ length: 420 }, () => ({ a: rand(0, 7), r: rand(.02, 1), s: rand(.4, 1.2), h: HUES[Math.floor(rand(0, 6))] }));
+  let sparks = [], rockets = [], rings = [], t = 0, prev = 0, nextRocket = WARP + .7, burst = false;
+
+  function explode(x, y, count, speed, hue) {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, Math.PI * 2), v = speed * Math.sqrt(Math.random());
+      const life = rand(.9, 1.9);
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life, max: life, h: hue === null ? HUES[i % 6] : hue + rand(-14, 14), w: rand(1.5, 3.2) });
+    }
+    if (sparks.length > 1600) sparks = sparks.slice(-1600);
+    rings.push({ x, y, r: 0, v: speed * 1.1, life: 1, h: hue === null ? 210 : hue });
+  }
+
+  function step(now) {
+    const dt = prev ? Math.min((now - prev) / 1000, .05) : 0;
+    prev = now; t += dt;
+    const M = Math.hypot(W, H) / 2, cx = W / 2, cy = H / 2;
+    // A see-through wash instead of a clear leaves glowing trails.
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = 'rgba(5,6,13,.22)';
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
+
+    const warp = t < WARP ? .15 + 2.6 * (t / WARP) ** 3 : .12;
+    for (const s of stars) {
+      const r0 = s.r;
+      s.r += s.r * s.s * warp * dt * 2.4 + .02 * dt;
+      if (s.r > 1.05) { s.r = rand(.02, .25); s.a = rand(0, 7); continue; }
+      const tail = Math.max(r0 - warp * .05 * s.r, 0);
+      c.strokeStyle = `hsla(${s.h},90%,${t < WARP ? 78 : 70}%,${Math.min(1, s.r * 1.6) * (t < WARP ? .9 : .45)})`;
+      c.lineWidth = .6 + s.r * 2;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(s.a) * tail * M, cy + Math.sin(s.a) * tail * M);
+      c.lineTo(cx + Math.cos(s.a) * s.r * M, cy + Math.sin(s.a) * s.r * M);
+      c.stroke();
+    }
+
+    if (t >= WARP && !burst) { burst = true; explode(cx, cy, 620, M * 1.25, null); text.classList.add('on'); }
+    if (t > nextRocket && t < LAST - 1.4) {
+      nextRocket = t + rand(.14, .34);
+      const goal = rand(.12, .5) * H;
+      rockets.push({ x: rand(.1, .9) * W, y: H, goal, vx: rand(-40, 40), vy: -(H - goal) / rand(.55, .8), h: HUES[Math.floor(rand(0, 6))] });
+    }
+    rockets = rockets.filter(r => {
+      const x = r.x, y = r.y;
+      r.x += r.vx * dt; r.y += r.vy * dt;
+      c.strokeStyle = `hsla(${r.h},100%,80%,.9)`; c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(x, y + 10); c.lineTo(r.x, r.y); c.stroke();
+      if (r.y > r.goal) return true;
+      explode(r.x, r.y, 110, Math.min(W, H) * .5, r.h);
+      return false;
+    });
+    rings = rings.filter(g => {
+      g.r += g.v * dt; g.life -= dt * 1.3;
+      if (g.life <= 0) return false;
+      c.strokeStyle = `hsla(${g.h},90%,70%,${g.life * .35})`; c.lineWidth = 1 + g.life * 5;
+      c.beginPath(); c.arc(g.x, g.y, g.r, 0, Math.PI * 2); c.stroke();
+      return true;
+    });
+    const drag = Math.exp(-1.7 * dt);
+    sparks = sparks.filter(p => {
+      const x = p.x, y = p.y;
+      p.vx *= drag; p.vy = p.vy * drag + 130 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+      if (p.life <= 0) return false;
+      const k = p.life / p.max;
+      c.strokeStyle = `hsla(${p.h},100%,${55 + 25 * k}%,${k})`; c.lineWidth = p.w * (.4 + .6 * k);
+      c.beginPath(); c.moveTo(x, y); c.lineTo(p.x, p.y); c.stroke();
+      return true;
+    });
+
+    if (t > LAST) end();
+    frame = requestAnimationFrame(step);
+  }
+  frame = requestAnimationFrame(step);
+});
 </script>
 </body>
 </html>
