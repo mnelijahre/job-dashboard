@@ -57,12 +57,6 @@ svg text.val { fill: var(--ink); font-size: 13px; }
 #brief a:hover { color: var(--ink); }
 #brief a:focus-visible { outline: 2px solid var(--series); }
 @media (min-width: 901px) and (min-height: 521px) { #brief-box { width: 50%; max-width: 760px; max-height: 50%; } }
-#login { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; }
-#login input, #login button { font: inherit; width: 100%; max-width: 260px; padding: 10px 14px; border-radius: 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); }
-#login button { font-weight: 600; cursor: pointer; }
-#login button:hover { border-color: var(--series); }
-#login :focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
-#login-error { min-height: 20px; font-size: 14px; color: var(--ink-2); }
 .today { color: var(--ink-2); font-size: 13px; }
 #party { font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
 #party:hover { border-color: var(--series); }
@@ -119,12 +113,7 @@ svg text.val { fill: var(--ink); font-size: 13px; }
 </style>
 </head>
 <body>
-<form id="login">
-  <input type="password" id="password" placeholder="Password" aria-label="Password" aria-describedby="login-error" autocomplete="current-password" required autofocus>
-  <button type="submit" id="enter">Enter</button>
-  <p id="login-error" role="alert"></p>
-</form>
-<div id="pages" tabindex="-1" hidden>
+<div id="pages" tabindex="-1">
 <section id="brief" aria-labelledby="brief-title">
   <div id="brief-box">
     <h1 id="brief-title">Today</h1>
@@ -331,16 +320,12 @@ function fail(text) { $('brief-date').textContent = 'The numbers could not be lo
 function load(csv) { try { render(parse(csv)); } catch (e) { fail(e.message); } }
 
 $('file').addEventListener('change', async e => { if (e.target.files[0]) load(await e.target.files[0].text()); });
-function start() {
-  $('login').hidden = true;
-  $('pages').hidden = false;
-  $('pages').focus({ preventScroll: true });
-  fetch('stats.csv', { cache: 'no-cache' })
-    .then(r => { if (!r.ok) throw 0; return r.text(); })
-    .then(load, () => fail(location.protocol === 'file:'
-      ? 'A page opened straight from your computer cannot load its data by itself. Choose stats.csv from this folder to preview it.'
-      : 'stats.csv could not be loaded. Check that it is in the same folder as index.html.'));
-}
+$('pages').focus({ preventScroll: true });
+fetch('stats.csv', { cache: 'no-cache' })
+  .then(r => { if (!r.ok) throw 0; return r.text(); })
+  .then(load, () => fail(location.protocol === 'file:'
+    ? 'A page opened straight from your computer cannot load its data by itself. Choose stats.csv from this folder to preview it.'
+    : 'stats.csv could not be loaded. Check that it is in the same folder as index.html.'));
 
 // Page locking. Touch and keys rely on CSS snapping; a mouse wheel moves a full page per
 // scroll, because one small notch would otherwise just spring back.
@@ -479,33 +464,6 @@ $('party').addEventListener('click', () => {
   }
   frame = requestAnimationFrame(step);
 });
-
-// The password is kept only as a salted PBKDF2-SHA256 hash. This hides the page from casual
-// visitors; it does not protect the files, which anyone can read in the public repository.
-const LOGIN = {
-  salt: '9645f7e5c9ee3eb253492972c837ac33',
-  rounds: 600000,
-  hash: '01cde909e78d97e5631d365343771bb86d12cc519e9ff4974f062d1ed73da07c',
-};
-async function hashPassword(text) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveBits']);
-  const salt = Uint8Array.from(LOGIN.salt.match(/.{2}/g), h => parseInt(h, 16));
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: LOGIN.rounds }, key, 256);
-  return Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2, '0')).join('');
-}
-$('login').addEventListener('submit', async e => {
-  e.preventDefault();
-  $('enter').disabled = true;
-  $('login-error').textContent = '';
-  const ok = await hashPassword($('password').value) === LOGIN.hash;
-  $('enter').disabled = false;
-  $('password').value = '';
-  if (!ok) { $('login-error').textContent = 'Wrong password'; $('password').focus(); return; }
-  sessionStorage.setItem('unlocked', LOGIN.hash);
-  start();
-});
-// Stay signed in until the tab is closed.
-if (sessionStorage.getItem('unlocked') === LOGIN.hash) start();
 </script>
 </body>
 </html>
