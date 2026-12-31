@@ -44,6 +44,7 @@ svg text.val { fill: var(--ink); font-size: 13px; }
 #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 13px; padding: 5px 9px; border-radius: 6px; max-width: 260px; z-index: 2; }
 #message input { display: block; margin-top: 12px; max-width: 100%; }
 [hidden] { display: none !important; }
+.today { color: var(--ink-2); font-size: 13px; }
 #party { font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
 #party:hover { border-color: var(--series); }
 #party:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
@@ -72,6 +73,7 @@ svg text.val { fill: var(--ink); font-size: 13px; }
   .tile { padding: 8px 10px; }
   .tile dt { font-size: 13px; }
   .tile .n { font-size: 24px; }
+  .today { font-size: 12px; }
   .tile .muted, #time-note { display: none; }
   .charts { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 5fr) minmax(0, 4fr); }
   .chart { margin-top: 6px; }
@@ -87,7 +89,9 @@ svg text.val { fill: var(--ink); font-size: 13px; }
   .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .tile { padding: 5px 10px; }
   .tile dt { font-size: 12px; }
+  .tile dd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
   .tile .n { font-size: 20px; }
+  .today { font-size: 12px; white-space: nowrap; }
   .tile .muted, #time-note, #total { display: none; }
   .charts { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
   .chart { margin-top: 4px; }
@@ -150,13 +154,13 @@ function el(tag, attrs = {}, text) {
 }
 
 function parse(csv) {
-  const data = { updated: '', status: {}, day: {} };
+  const data = { updated: '', status: {}, day: {}, today: {} };
   for (const line of csv.replace(/^\uFEFF/, '').split(/\r?\n/).slice(1)) {
     if (!line.trim()) continue;
     const [group, name, value] = line.split(',').map(s => s.trim());
     if (group === 'updated') { data.updated = value; continue; }
     const n = Number(value);
-    if (!['status', 'day'].includes(group) || !value || !Number.isInteger(n) || n < 0 ||
+    if (!['status', 'day', 'today'].includes(group) || !value || !Number.isInteger(n) || n < 0 ||
         (group === 'day' && Number.isNaN(Date.parse(name)))) throw new Error('Cannot read this line in stats.csv: ' + line);
     data[group][name] = n;
   }
@@ -241,16 +245,21 @@ function render(data) {
   const total = STATUSES.reduce((a, [k]) => a + s(k), 0);
   $('updated').textContent = data.updated ? 'Updated ' + fmt(Date.parse(data.updated), { month: 'long', day: 'numeric', year: 'numeric' }) : '';
 
+  // Today's counts only hold on the day they were made. After that, show a dash instead of old numbers.
+  const now = new Date(), pad = n => String(n).padStart(2, '0');
+  const fresh = data.updated === `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const todayText = k => (fresh && k in data.today ? data.today[k] : '\u2013') + ' today';
+
   $('tiles').replaceChildren(...[
-    ['Applied', applied, 'Total submitted'],
-    ['Heard back', decided, `${applied ? Math.round(decided / applied * 100) : 0}% of applications`],
-    ['Interviewing', s('interview'), 'Right now'],
-    ['Offers', s('offer'), 'Received'],
-    ['Rejected', s('rejected'), 'Employer said no'],
-    ['Paused', s('needs_user'), 'Not submitted yet'],
-  ].map(([label, n, note]) => {
+    ['Applied', applied, 'Total submitted', 'applied'],
+    ['Heard back', decided, `${applied ? Math.round(decided / applied * 100) : 0}% of applications`, 'heard'],
+    ['Interviewing', s('interview'), 'Right now', 'interview'],
+    ['Offers', s('offer'), 'Received', 'offer'],
+    ['Rejected', s('rejected'), 'Employer said no', 'rejected'],
+    ['Paused', s('needs_user'), 'Not submitted yet', 'needs_user'],
+  ].map(([label, n, note, key]) => {
     const d = el('div', { class: 'card tile' }), dd = el('dd');
-    dd.append(el('div', { class: 'n' }, n), el('div', { class: 'muted' }, note));
+    dd.append(el('div', { class: 'n' }, n), el('div', { class: 'muted' }, note), el('div', { class: 'today' }, todayText(key)));
     d.append(el('dt', {}, label), dd);
     return d;
   }));
