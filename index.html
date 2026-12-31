@@ -15,7 +15,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 /* One screen tall. The min-height only matters on very short screens, which scroll instead of squashing. */
-main { display: flex; flex-direction: column; gap: 12px; max-width: 1400px; height: 100vh; height: 100dvh; min-height: 460px; margin: 0 auto; padding: 20px 24px; }
+main { display: flex; flex-direction: column; gap: 12px; max-width: 1400px; height: 100%; min-height: 460px; margin: 0 auto; padding: 20px 24px; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
 h1 { font-size: 24px; line-height: 1.2; margin: 0 auto 0 0; }
 h2 { font-size: 16px; margin: 0; }
@@ -44,6 +44,19 @@ svg text.val { fill: var(--ink); font-size: 13px; }
 #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 13px; padding: 5px 9px; border-radius: 6px; max-width: 260px; z-index: 2; }
 #message input { display: block; margin-top: 12px; max-width: 100%; }
 [hidden] { display: none !important; }
+/* Two full-screen pages in one scroller. Snapping always settles on one page or the other. */
+#pages { height: 100vh; height: 100dvh; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: thin; scrollbar-color: var(--axis) transparent; outline: none; }
+#brief, main { scroll-snap-align: start; scroll-snap-stop: always; }
+#brief { height: 100%; min-height: 310px; display: flex; align-items: center; justify-content: center; padding: 20px; }
+#brief-box { width: 100%; max-width: 420px; text-align: center; }
+#brief-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 3vh, 32px) 12px; margin: clamp(16px, 3.5vh, 36px) 0; }
+#brief-stats div { display: flex; flex-direction: column-reverse; }
+#brief-stats dt { font-size: 14px; color: var(--ink-2); }
+#brief-stats dd { margin: 0; font-size: clamp(32px, 6.5vh, 68px); line-height: 1.1; font-weight: 600; }
+#brief a { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 14px; color: var(--ink-2); text-decoration: none; }
+#brief a:hover { color: var(--ink); }
+#brief a:focus-visible { outline: 2px solid var(--series); }
+@media (min-width: 901px) and (min-height: 521px) { #brief-box { width: 50%; max-width: 760px; max-height: 50%; } }
 #login { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; }
 #login input, #login button { font: inherit; width: 100%; max-width: 260px; padding: 10px 14px; border-radius: 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); }
 #login button { font-weight: 600; cursor: pointer; }
@@ -111,7 +124,16 @@ svg text.val { fill: var(--ink); font-size: 13px; }
   <button type="submit" id="enter">Enter</button>
   <p id="login-error" role="alert"></p>
 </form>
-<main hidden>
+<div id="pages" tabindex="-1" hidden>
+<section id="brief" aria-labelledby="brief-title">
+  <div id="brief-box">
+    <h1 id="brief-title">Today</h1>
+    <p class="muted" id="brief-date">&nbsp;</p>
+    <dl id="brief-stats"></dl>
+    <a href="#dashboard" id="brief-next">Full dashboard &darr;</a>
+  </div>
+</section>
+<main id="dashboard">
   <header>
     <h1>Job search dashboard</h1>
     <p class="muted" id="updated">&nbsp;</p>
@@ -139,6 +161,7 @@ svg text.val { fill: var(--ink); font-size: 13px; }
     </div>
   </div>
 </main>
+</div>
 <div id="tip" role="status" hidden></div>
 
 <script>
@@ -259,7 +282,19 @@ function render(data) {
   // Today's counts only hold on the day they were made. After that, show a dash instead of old numbers.
   const now = new Date(), pad = n => String(n).padStart(2, '0');
   const fresh = data.updated === `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const todayText = k => (fresh && k in data.today ? data.today[k] : '\u2013') + ' today';
+  const todayCount = k => fresh && k in data.today ? data.today[k] : '\u2013';
+  const todayText = k => todayCount(k) + ' today';
+
+  $('brief-date').textContent = fresh || !data.updated ? fmt(Date.parse(data.updated) || Date.now(), { weekday: 'long', month: 'long', day: 'numeric' })
+    : 'Not updated yet today. Last update: ' + fmt(Date.parse(data.updated));
+  $('brief-stats').replaceChildren(...[
+    ['Applied', 'applied'], ['Heard back', 'heard'], ['Interviewing', 'interview'],
+    ['Offers', 'offer'], ['Rejected', 'rejected'], ['Paused', 'needs_user'],
+  ].map(([label, key]) => {
+    const d = el('div');
+    d.append(el('dt', {}, label), el('dd', {}, todayCount(key)));
+    return d;
+  }));
 
   $('tiles').replaceChildren(...[
     ['Applied', applied, 'Total submitted', 'applied'],
@@ -292,19 +327,41 @@ function render(data) {
   drawTime(timeData);
 }
 
-function fail(text) { $('message-text').textContent = text; $('message').hidden = false; $('content').hidden = true; }
+function fail(text) { $('brief-date').textContent = 'The numbers could not be loaded.'; $('message-text').textContent = text; $('message').hidden = false; $('content').hidden = true; }
 function load(csv) { try { render(parse(csv)); } catch (e) { fail(e.message); } }
 
 $('file').addEventListener('change', async e => { if (e.target.files[0]) load(await e.target.files[0].text()); });
 function start() {
   $('login').hidden = true;
-  document.querySelector('main').hidden = false;
+  $('pages').hidden = false;
+  $('pages').focus({ preventScroll: true });
   fetch('stats.csv', { cache: 'no-cache' })
     .then(r => { if (!r.ok) throw 0; return r.text(); })
     .then(load, () => fail(location.protocol === 'file:'
       ? 'A page opened straight from your computer cannot load its data by itself. Choose stats.csv from this folder to preview it.'
       : 'stats.csv could not be loaded. Check that it is in the same folder as index.html.'));
 }
+
+// Page locking. Touch and keys rely on CSS snapping; a mouse wheel moves a full page per
+// scroll, because one small notch would otherwise just spring back.
+let moving = false;
+function goTo(top) {
+  const pages = $('pages');
+  if (moving || Math.abs(pages.scrollTop - top) < 2) return;
+  moving = true;
+  const stop = () => { moving = false; clearTimeout(timer); pages.removeEventListener('scrollend', stop); };
+  const timer = setTimeout(stop, 1200);
+  pages.addEventListener('scrollend', stop);
+  pages.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+$('pages').addEventListener('wheel', e => {
+  if (e.ctrlKey || !e.deltaY) return;
+  const at = $('pages').scrollTop, second = $('dashboard').offsetTop;
+  if (moving) e.preventDefault();
+  else if (e.deltaY > 0 && at < second - 2) { e.preventDefault(); goTo(second); }
+  else if (e.deltaY < 0 && at > 2 && at <= second + 2) { e.preventDefault(); goTo(0); }
+}, { passive: false });
+$('brief-next').addEventListener('click', e => { e.preventDefault(); goTo($('dashboard').offsetTop); });
 
 // Full-screen show: warp through stars, burst, then fireworks. Click or press Esc to end it.
 $('party').addEventListener('click', () => {
