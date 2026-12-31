@@ -65,8 +65,7 @@ svg text.val { fill: var(--ink); font-size: 13px; }
 #show.on { opacity: 1; }
 #show canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #show-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; color: #fff; opacity: 0; text-shadow: 0 2px 24px #05060d; }
-#show-text b { font-size: clamp(88px, 24vmin, 240px); line-height: 1; }
-#show-text span { font-size: clamp(20px, 4.5vmin, 40px); font-weight: 600; margin-top: 8px; }
+#show-text img { width: min(78vw, 56vh); height: auto; filter: drop-shadow(0 6px 30px #05060d); }
 #show-text.on { animation: slam .7s cubic-bezier(.2, 1.4, .4, 1) forwards; }
 @keyframes slam { from { opacity: 0; transform: scale(3.5); } to { opacity: 1; transform: none; } }
 @media (max-width: 900px) {
@@ -181,7 +180,7 @@ function parse(csv) {
   for (const line of csv.replace(/^\uFEFF/, '').split(/\r?\n/).slice(1)) {
     if (!line.trim()) continue;
     const [group, name, value] = line.split(',').map(s => s.trim());
-    if (group === 'updated') { data.updated = value; continue; }
+    if (group === 'updated') { data[name === 'time' ? 'time' : 'updated'] = line.split(',')[2].trim(); continue; }
     const n = Number(value);
     if (!['status', 'day', 'today'].includes(group) || !value || !Number.isInteger(n) || n < 0 ||
         (group === 'day' && Number.isNaN(Date.parse(name)))) throw new Error('Cannot read this line in stats.csv: ' + line);
@@ -223,7 +222,6 @@ function buckets(day) {
 }
 
 let timeData = null;
-let appliedTotal = 0;
 // The chart is drawn at its real size, so redraw it when the screen changes.
 new ResizeObserver(() => { if (timeData) drawTime(timeData); }).observe($('time'));
 
@@ -263,10 +261,10 @@ function render(data) {
   const s = k => data.status[k] || 0;
   const applied = s('applied') + s('interview') + s('offer') + s('rejected');
   const decided = applied - s('applied');
-  appliedTotal = applied;
   $('party').disabled = false;
   const total = STATUSES.reduce((a, [k]) => a + s(k), 0);
-  $('updated').textContent = data.updated ? 'Updated ' + fmt(Date.parse(data.updated), { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  const [y, mo, d] = data.updated.split('-'), [hr, min] = (data.time || '').split(':');
+  $('updated').textContent = data.updated ? `Updated ${mo}/${d}/${y}` + (min ? ` ${hr % 12 || 12}:${min} ${hr < 12 ? 'AM' : 'PM'}` : '') : '';
 
   // Today's counts only hold on the day they were made. After that, show a dash instead of old numbers.
   const now = new Date(), pad = n => String(n).padStart(2, '0');
@@ -348,12 +346,13 @@ $('pages').addEventListener('wheel', e => {
 }, { passive: false });
 $('brief-next').addEventListener('click', e => { e.preventDefault(); goTo($('dashboard').offsetTop); });
 
+new Image().src = 'danny-devito.svg'; // fetched early so it is ready for the show
 // Full-screen show: warp through stars, burst, then fireworks. Click or press Esc to end it.
 $('party').addEventListener('click', () => {
   if ($('show')) return;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const show = el('div', { id: 'show', 'aria-hidden': 'true' }), canvas = el('canvas'), text = el('div', { id: 'show-text' });
-  text.append(el('b', {}, appliedTotal), el('span', {}, 'applications sent. Keep going!'));
+  text.append(el('img', { src: 'danny-devito.svg', alt: '' }));
   show.append(canvas, text);
   document.body.append(show);
   show.offsetWidth; // start the fade from fully clear
